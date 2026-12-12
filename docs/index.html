@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Robot">
+<meta name="theme-color" content="#fdf6e3">
+<title>Robot Playground</title>
+<style>
+  :root {
+    --robot: #4aa8ff;
+    --robot-dark: color-mix(in srgb, var(--robot) 70%, black);
+    --bg: #fdf6e3;
+    --ink: #2b2d42;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: "Comic Sans MS", "Chalkboard SE", "Comic Neue", system-ui, sans-serif;
+    background: var(--bg); color: var(--ink);
+  }
+  header { padding: 14px 24px; font-size: 28px; font-weight: bold; }
+  main { display: grid; grid-template-columns: minmax(380px, 1fr) minmax(380px, 1fr); gap: 20px; padding: 0 24px 24px; }
+  @media (max-width: 900px) {   /* iPad held upright: robot on top, smaller */
+    main { grid-template-columns: 1fr; }
+    .stage { order: -1; height: 400px !important; }
+    .world { transform: scale(.72); }
+  }
+  @media (pointer: coarse) {     /* touch screens: bigger things to tap */
+    .chip { font-size: 18px; padding: 10px 14px; }
+    button { min-height: 48px; }
+  }
+  .world { position: absolute; inset: 0; transform-origin: 50% 100%; perspective: 900px; transform-style: preserve-3d; }
+  #indent, #outdent { background: #e7e7f0; font-size: 26px; padding: 4px 16px; }
+
+  /* ---------- Code side ---------- */
+  .panel { background: white; border-radius: 18px; padding: 16px; box-shadow: 0 4px 0 #0001, 0 0 0 3px #2b2d4215; }
+  .editor { display: flex; border-radius: 12px; overflow: hidden; background: #1e1f2e; height: 340px; }
+  .gutter {
+    padding: 12px 8px; text-align: right; color: #6c6f93; user-select: none;
+    font: 20px/1.5 ui-monospace, "Cascadia Code", Menlo, monospace; overflow: hidden; min-width: 44px;
+  }
+  .gutter div { padding: 0 4px; border-radius: 4px; }
+  .gutter .now { background: #ffd23f; color: #1e1f2e; }
+  .gutter .bad { background: #ff5d73; color: white; }
+  textarea {
+    flex: 1; border: 0; outline: 0; resize: none; padding: 12px; background: transparent; color: #f8f8f2;
+    font: 20px/1.5 ui-monospace, "Cascadia Code", Menlo, monospace; white-space: pre; tab-size: 4;
+  }
+  .buttons { display: flex; gap: 10px; margin-top: 12px; align-items: center; flex-wrap: wrap; }
+  button {
+    font: inherit; font-size: 20px; border: 0; border-radius: 12px; padding: 10px 20px; cursor: pointer;
+    box-shadow: 0 4px 0 #0003; transition: transform .05s;
+  }
+  button:active { transform: translateY(3px); box-shadow: 0 1px 0 #0003; }
+  button:disabled { opacity: .5; cursor: default; }
+  #run { background: #3ddc84; color: #10391f; font-weight: bold; font-size: 24px; }
+  #stop { background: #ff5d73; color: white; }
+  #clear { background: #e7e7f0; }
+  label { font-size: 16px; display: flex; gap: 6px; align-items: center; margin-left: auto; }
+  #message { margin-top: 12px; min-height: 30px; font-size: 18px; }
+  #message.bad { background: #ffe3e7; border-radius: 10px; padding: 10px 14px; }
+  #message .detail { font-size: 13px; opacity: .6; font-family: ui-monospace, monospace; margin-top: 4px; }
+
+  h3 { margin: 18px 0 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    font: 16px ui-monospace, Menlo, monospace; background: #eef4ff; border: 2px solid #c9dcff;
+    border-radius: 10px; padding: 6px 10px; cursor: pointer; box-shadow: none;
+  }
+  .chip:hover { background: #dbe8ff; }
+  .chip small { font-family: inherit; opacity: .6; }
+  ol { margin: 6px 0 0; padding-left: 24px; font-size: 17px; line-height: 1.6; }
+  code { background: #eef4ff; padding: 1px 5px; border-radius: 5px; }
+
+  /* ---------- Robot stage ---------- */
+  .stage {
+    position: relative; height: 560px; border-radius: 18px; overflow: hidden; perspective: 900px;
+    background: linear-gradient(#bde4ff 0 72%, #8fd18b 72% 100%);
+  }
+  .sun { position: absolute; top: 24px; right: 30px; width: 70px; height: 70px; border-radius: 50%; background: #ffd23f; box-shadow: 0 0 40px #ffd23f; }
+  .bubble {
+    position: absolute; left: 50%; top: 22px; transform: translateX(-50%) scale(0); transform-origin: bottom center;
+    max-width: 80%; background: white; border-radius: 22px; padding: 14px 22px; font-size: 26px; text-align: center;
+    box-shadow: 0 4px 0 #0002; transition: transform .2s cubic-bezier(.3,1.6,.5,1); z-index: 5;
+  }
+  .bubble::after {
+    content: ""; position: absolute; left: 50%; bottom: -16px; margin-left: -12px;
+    border: 12px solid transparent; border-top: 16px solid white; border-bottom: 0;
+  }
+  .bubble.show { transform: translateX(-50%) scale(1); }
+
+  #robot { position: absolute; left: 50%; bottom: 70px; width: 200px; margin-left: -100px; transform-style: preserve-3d; }
+  .antenna { position: relative; height: 40px; }
+  .antenna::before { content: ""; position: absolute; left: 97px; top: 12px; width: 6px; height: 30px; background: #555; }
+  .bulb { position: absolute; left: 88px; top: 0; width: 24px; height: 24px; border-radius: 50%; background: #ff5d73; }
+  .head {
+    position: relative; width: 160px; height: 120px; margin: 0 auto; background: var(--robot);
+    border-radius: 28px; border: 5px solid var(--robot-dark); transition: background .4s, border-color .4s;
+  }
+  .eye {
+    position: absolute; top: 32px; width: 32px; height: 32px; background: white; border-radius: 50%;
+    display: grid; place-items: center; font-size: 30px; line-height: 1; color: #ff3b6b; transition: all .2s;
+  }
+  .eye::after { content: ""; width: 14px; height: 14px; background: var(--ink); border-radius: 50%; }
+  .eye.l { left: 26px; } .eye.r { right: 26px; }
+  .mouth {
+    position: absolute; left: 50%; bottom: 18px; width: 56px; height: 26px; margin-left: -28px;
+    border: 6px solid var(--ink); border-top: 0; border-radius: 0 0 40px 40px; transition: all .2s;
+  }
+  .neck { width: 40px; height: 14px; margin: 0 auto; background: #777; }
+  .body {
+    position: relative; width: 180px; height: 150px; margin: 0 auto; background: var(--robot);
+    border-radius: 24px; border: 5px solid var(--robot-dark); transition: background .4s, border-color .4s;
+  }
+  .heart { position: absolute; left: 50%; top: 34px; margin-left: -25px; width: 50px; height: 50px; border-radius: 12px; background: #fff7; display: grid; place-items: center; font-size: 30px; }
+  .arm {
+    position: absolute; top: 12px; width: 26px; height: 110px; background: var(--robot);
+    border: 5px solid var(--robot-dark); border-radius: 14px; transform-origin: 50% 12px; transition: background .4s, border-color .4s;
+  }
+  .arm::after { content: ""; position: absolute; bottom: -18px; left: -6px; width: 28px; height: 22px; border-radius: 50%; background: #777; }
+  .arm.l { left: -30px; } .arm.r { right: -30px; }
+  .legs { display: flex; justify-content: center; gap: 40px; }
+  .leg { width: 30px; height: 50px; background: #777; border-radius: 0 0 10px 10px; }
+  .leg::after { content: ""; display: block; position: relative; top: 44px; left: -10px; width: 50px; height: 16px; background: #555; border-radius: 10px; }
+  .shadow { position: absolute; left: 50%; bottom: 52px; width: 200px; height: 24px; margin-left: -100px; background: #0002; border-radius: 50%; }
+
+  /* faces */
+  .sad .mouth { border: 6px solid var(--ink); border-bottom: 0; border-radius: 40px 40px 0 0; bottom: 14px; }
+  .surprised .mouth { width: 34px; height: 34px; margin-left: -17px; border: 6px solid var(--ink); border-radius: 50%; }
+  .surprised .eye { transform: scale(1.25); }
+  .sleepy .eye { height: 6px; top: 44px; border-radius: 4px; background: var(--ink); }
+  .sleepy .eye::after { display: none; }
+  .sleepy .mouth { width: 30px; margin-left: -15px; height: 6px; border-radius: 4px; border-width: 0 0 6px 0; }
+  .sick .eye::after {
+    content: "@"; background: none; width: auto; height: auto; color: var(--ink);
+    font: bold 28px/1 ui-monospace, monospace; animation: swirl .6s linear infinite;
+  }
+  .sick .mouth { border: 0; width: 60px; height: auto; margin-left: -30px; bottom: 6px; text-align: center; font: bold 34px/1 ui-monospace, monospace; color: var(--ink); }
+  .sick .mouth::before { content: "~~~"; }
+  @keyframes swirl { to { transform: rotate(360deg); } }
+  .dizzy { position: absolute; top: -6px; left: 0; width: 100%; text-align: center; font-size: 28px; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  .dizzy.show { opacity: 1; }
+  .leg { transform-origin: 50% 0; }
+  .shades {
+    display: none; position: absolute; top: 26px; left: 14px; width: 132px; height: 38px; z-index: 2;
+    background: linear-gradient(#111, #111) center 8px / 40px 6px no-repeat;   /* the bridge */
+  }
+  .shades::before, .shades::after {
+    content: ""; position: absolute; top: 0; width: 54px; height: 36px; background: #111;
+    border-radius: 6px 6px 24px 24px; box-shadow: inset 8px 5px 0 -2px #ffffff40;   /* shiny glint */
+  }
+  .shades::before { left: 0; } .shades::after { right: 0; }
+  .cool .shades { display: block; animation: shadesDown .5s cubic-bezier(.3,1.5,.5,1); }
+  @keyframes shadesDown { from { transform: translateY(-70px); opacity: 0; } }
+  .cool .eye { visibility: hidden; }
+  .cool .mouth { width: 46px; height: 18px; margin-left: -18px; border-radius: 0 0 30px 8px; transform: rotate(-8deg); }
+  .love .eye { background: none; }
+  .love .eye::after { content: "♥"; background: none; width: auto; height: auto; }
+</style>
+</head>
+<body>
+<header>🤖 Robot Playground</header>
+<main>
+  <section class="panel">
+    <div class="editor">
+      <div class="gutter" id="gutter"></div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea>
+    </div>
+    <div class="buttons">
+      <button id="run">▶ Run</button>
+      <button id="stop" disabled>■ Stop</button>
+      <button id="clear">Clear</button>
+      <button id="outdent" title="Remove spaces">⇤</button>
+      <button id="indent" title="Add 4 spaces">⇥</button>
+      <label><input type="checkbox" id="voice" checked> Robot voice</label>
+    </div>
+    <div id="message"></div>
+
+    <h3>Robot commands <small style="font-weight:normal;opacity:.6">(tap one to add it)</small></h3>
+    <div class="chips" id="chips"></div>
+
+    <h3>Try this!</h3>
+    <ol>
+      <li>Make the robot say <b>your name</b>.</li>
+      <li>Change the robot to your favorite color.</li>
+      <li>Make it wave 3 times. Hint: <code>for i in range(3):</code></li>
+      <li>Make up your own dance routine!</li>
+    </ol>
+  </section>
+
+  <section class="stage" id="stage">
+    <div class="sun"></div>
+    <div class="bubble" id="bubble"></div>
+    <div class="world">
+    <div class="shadow" id="shadow"></div>
+    <div id="robot">
+      <div class="dizzy" id="dizzy">💫 ⭐ 💫</div>
+      <div class="antenna"><div class="bulb" id="bulb"></div></div>
+      <div class="head" id="head">
+        <div class="eye l"></div><div class="eye r"></div><div class="shades"></div><div class="mouth"></div>
+      </div>
+      <div class="neck"></div>
+      <div class="body">
+        <div class="arm l" id="armL"></div>
+        <div class="arm r" id="armR"></div>
+        <div class="heart">⚡</div>
+      </div>
+      <div class="legs"><div class="leg" id="legL"></div><div class="leg" id="legR"></div></div>
+    </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const code = $("code"), gutter = $("gutter"), robot = $("robot");
+
+const STARTER = `# Hi! I'm Robo. Tell me what to do!
+say("Hello! I'm Robo!")
+wave()
+dance()
+`;
+
+const COMMANDS = [
+  ['say("Hello!")', "talk"],
+  ['wave()', ""],
+  ['dance()', ""],
+  ['jump()', ""],
+  ['spin()', ""],
+  ['sick()', "dizzy!"],
+  ['splits()', ""],
+  ['beep()', ""],
+  ['color("pink")', ""],
+  ['face("happy")', "happy, sad, surprised, sleepy, love, cool"],
+  ['wait(1)', "seconds"],
+  ['for i in range(3):\n    wave()', "repeat"],
+];
+
+// ---------- editor ----------
+code.value = localStorage.getItem("robot-code") || STARTER;
+
+function drawGutter(mark = {}) {
+  const n = code.value.split("\n").length;
+  gutter.innerHTML = Array.from({length: n}, (_, i) =>
+    `<div class="${mark[i + 1] || ""}">${i + 1}</div>`).join("");
+  gutter.scrollTop = code.scrollTop;
+}
+code.addEventListener("input", () => { drawGutter(); localStorage.setItem("robot-code", code.value); });
+code.addEventListener("scroll", () => gutter.scrollTop = code.scrollTop);
+function insertText(text) {
+  code.focus();
+  if (!document.execCommand("insertText", false, text)) {
+    code.setRangeText(text, code.selectionStart, code.selectionEnd, "end");
+    code.dispatchEvent(new Event("input"));
+  }
+}
+
+function outdent() {             // remove up to 4 spaces from the start of this line
+  const lineStart = code.value.lastIndexOf("\n", code.selectionStart - 1) + 1;
+  const spaces = code.value.slice(lineStart).match(/^ {1,4}/);
+  if (!spaces) return;
+  code.focus();
+  code.setSelectionRange(lineStart, lineStart + spaces[0].length);
+  if (!document.execCommand("delete")) insertText("");
+}
+
+// iPad keyboards have no Tab key, so these buttons do it (without closing the keyboard)
+for (const [id, action] of [["indent", () => insertText("    ")], ["outdent", outdent]]) {
+  $(id).addEventListener("mousedown", e => e.preventDefault());
+  $(id).addEventListener("pointerdown", e => e.preventDefault());
+  $(id).onclick = action;
+}
+
+code.addEventListener("keydown", e => {
+  if (e.key === "Tab" && e.shiftKey) {
+    e.preventDefault(); outdent();
+  } else if (e.key === "Tab") {    // Tab types 4 spaces (Python likes spaces!)
+    e.preventDefault();
+    insertText("    ");
+  } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault(); run();
+  } else if (e.key === "Enter") {  // keep the same indent on the next line
+    const before = code.value.slice(0, code.selectionStart);
+    const line = before.slice(before.lastIndexOf("\n") + 1);
+    let indent = line.match(/^ */)[0];
+    if (line.trimEnd().endsWith(":")) indent += "    ";
+    e.preventDefault();
+    insertText("\n" + indent);
+  }
+});
+drawGutter();
+
+for (const [snippet, hint] of COMMANDS) {
+  const b = document.createElement("button");
+  b.className = "chip";
+  b.innerHTML = snippet.split("\n")[0] + (hint ? ` <small># ${hint}</small>` : "");
+  b.onclick = () => {
+    if (code.value && !code.value.endsWith("\n")) code.value += "\n";
+    code.value += snippet + "\n";
+    code.dispatchEvent(new Event("input"));
+    code.focus();
+    code.scrollTop = code.scrollHeight;
+  };
+  $("chips").append(b);
+}
+
+$("clear").onclick = () => { code.value = ""; code.dispatchEvent(new Event("input")); code.focus(); };
+
+// ---------- robot moves ----------
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const anim = (el, frames, ms, opts = {}) => el.animate(frames, {duration: ms, easing: "ease-in-out", ...opts}).finished;
+
+const moves = {
+  async say({text}) {
+    const bubble = $("bubble");
+    bubble.textContent = text;
+    bubble.classList.add("show");
+    const talk = anim(document.querySelector(".mouth"),
+      [{transform: "scaleY(1)"}, {transform: "scaleY(.3)"}, {transform: "scaleY(1)"}], 260, {iterations: Math.max(2, text.length / 4)});
+    let spoken = Promise.resolve();
+    if ($("voice").checked && "speechSynthesis" in window) {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.pitch = 1.6; u.rate = 1.05;
+      spoken = new Promise(r => { u.onend = r; u.onerror = r; setTimeout(r, 8000); });
+      speechSynthesis.speak(u);
+    }
+    await Promise.all([spoken, sleep(900 + text.length * 50)]);
+    talk.catch(() => {});
+    document.querySelector(".mouth").getAnimations().forEach(a => a.cancel());
+    bubble.classList.remove("show");
+    await sleep(200);
+  },
+  async wave() {
+    await anim($("armR"), [
+      {transform: "rotate(0)"}, {transform: "rotate(-150deg)"}, {transform: "rotate(-115deg)"},
+      {transform: "rotate(-150deg)"}, {transform: "rotate(-115deg)"}, {transform: "rotate(-150deg)"}, {transform: "rotate(0)"}
+    ], 1600);
+  },
+  async dance() {
+    await Promise.all([
+      anim(robot, [
+        {transform: "rotate(0) translateY(0)"}, {transform: "rotate(-12deg) translateY(-20px)"},
+        {transform: "rotate(0) translateY(0)"}, {transform: "rotate(12deg) translateY(-20px)"},
+        {transform: "rotate(0) translateY(0)"}], 700, {iterations: 3}),
+      anim($("armL"), [{transform: "rotate(0)"}, {transform: "rotate(160deg)"}, {transform: "rotate(0)"}], 700, {iterations: 3}),
+      anim($("armR"), [{transform: "rotate(-160deg)"}, {transform: "rotate(0)"}, {transform: "rotate(-160deg)"}], 700, {iterations: 3}),
+    ]);
+  },
+  async jump() {
+    await Promise.all([
+      anim(robot, [
+        {transform: "translateY(0) scaleY(1)"}, {transform: "translateY(10px) scaleY(.9)", offset: .15},
+        {transform: "translateY(-140px) scaleY(1.05)", offset: .5}, {transform: "translateY(0) scaleY(1)", offset: .85},
+        {transform: "translateY(5px) scaleY(.95)", offset: .92}, {transform: "translateY(0)"}], 900),
+      anim($("shadow"), [{transform: "scale(1)"}, {transform: "scale(.5)", opacity: .4}, {transform: "scale(1)"}], 900),
+      anim($("armL"), [{transform: "rotate(0)"}, {transform: "rotate(150deg)"}, {transform: "rotate(0)"}], 900),
+      anim($("armR"), [{transform: "rotate(0)"}, {transform: "rotate(-150deg)"}, {transform: "rotate(0)"}], 900),
+    ]);
+  },
+  async spin() {
+    await anim(robot, [{transform: "rotateY(0)"}, {transform: "rotateY(360deg)"}], 1000);
+  },
+  async sick() {
+    // Turn green, swirly eyes, wobble around... then feel better
+    const style = document.documentElement.style;
+    const oldColor = style.getPropertyValue("--robot");
+    const head = $("head"), oldFace = head.className;
+    style.setProperty("--robot", "#9ccc65");
+    head.className = "head sick";
+    $("dizzy").classList.add("show");
+    await Promise.all([
+      anim(robot, [
+        {transform: "rotate(0) translateX(0)"}, {transform: "rotate(-8deg) translateX(-15px)"},
+        {transform: "rotate(6deg) translateX(12px)"}, {transform: "rotate(-5deg) translateX(-8px)"},
+        {transform: "rotate(3deg) translateX(5px)"}, {transform: "rotate(0) translateX(0)"}], 2200),
+      anim($("dizzy"), [
+        {transform: "translateX(-20px)"}, {transform: "translateX(20px)"}, {transform: "translateX(-20px)"}], 700, {iterations: 3}),
+    ]);
+    $("dizzy").classList.remove("show");
+    head.className = oldFace;
+    if (oldColor) style.setProperty("--robot", oldColor); else style.removeProperty("--robot");
+    await sleep(300);
+  },
+  async splits() {
+    // Slide the legs out sideways and sink down to the floor
+    const down = [{offset: 0}, {offset: .3}, {offset: .7}, {offset: 1}];
+    const frames = values => down.map((f, i) => ({...f, transform: values[i]}));
+    await Promise.all([
+      anim(robot, frames(["translateY(0)", "translateY(52px)", "translateY(52px)", "translateY(0)"]), 2000),
+      anim($("legL"), frames(["rotate(0)", "rotate(88deg)", "rotate(88deg)", "rotate(0)"]), 2000),
+      anim($("legR"), frames(["rotate(0)", "rotate(-88deg)", "rotate(-88deg)", "rotate(0)"]), 2000),
+      anim($("armL"), frames(["rotate(0)", "rotate(150deg)", "rotate(150deg)", "rotate(0)"]), 2000),
+      anim($("armR"), frames(["rotate(0)", "rotate(-150deg)", "rotate(-150deg)", "rotate(0)"]), 2000),
+      anim($("shadow"), frames(["scaleX(1)", "scaleX(1.4)", "scaleX(1.4)", "scaleX(1)"]), 2000),
+    ]);
+  },
+  async color({value}) {
+    if (!CSS.supports("color", value)) {
+      await moves.say({text: `I don't know the color ${value}`});
+      return;
+    }
+    document.documentElement.style.setProperty("--robot", value);
+    await anim(robot, [{filter: "brightness(1)"}, {filter: "brightness(1.6)"}, {filter: "brightness(1)"}], 500);
+  },
+  async face({value}) {
+    const moods = ["happy", "sad", "surprised", "sleepy", "love", "cool"];
+    const mood = value.toLowerCase();
+    if (!moods.includes(mood)) {
+      await moves.say({text: `I can be ${moods.join(", ")}`});
+      return;
+    }
+    $("head").className = "head " + mood;
+    await sleep(500);
+  },
+  async beep() {
+    try {
+      const ctx = audioCtx;
+      [660, 880].forEach((f, i) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "square"; o.frequency.value = f; g.gain.value = .08;
+        o.connect(g).connect(ctx.destination);
+        o.start(ctx.currentTime + i * .18); o.stop(ctx.currentTime + i * .18 + .15);
+      });
+    } catch {}
+    await anim($("bulb"), [{background: "#ff5d73"}, {background: "#ffff66", boxShadow: "0 0 30px #ffff66"}, {background: "#ff5d73"}], 360, {iterations: 2});
+  },
+  async wait({seconds}) { await sleep(seconds * 1000); },
+};
+
+// ---------- Python runs in a background worker (see worker.js) ----------
+let worker, workerReady;
+
+function startWorker() {
+  worker = new Worker("worker.js", {type: "module"});
+  workerReady = new Promise((resolve, reject) => {
+    worker.onmessage = ({data}) => data.type === "ready" ? resolve() : reject(data.message);
+    worker.onerror = e => reject(e.message);
+  });
+}
+startWorker();
+showMessage("⏳ Waking up Python... (the first time takes a few seconds)");
+workerReady.then(
+  () => { if ($("message").textContent.startsWith("⏳")) showMessage("✅ Ready! Press Run."); },
+  () => showMessage("😴 Couldn't load Python. Is the internet connected? Try reloading the page.", true),
+);
+
+function runPython(code) {
+  return new Promise(async resolve => {
+    try { await workerReady; } catch {
+      startWorker();
+      return resolve({actions: [], error: {line: null, message: "Couldn't load Python. Is the internet connected?"}});
+    }
+    const timer = setTimeout(() => {   // a loop that never ends: throw the worker away, start fresh
+      worker.terminate();
+      startWorker();
+      resolve({actions: [], error: {line: null,
+        message: "The robot got stuck thinking forever! Is there a loop that never stops?"}});
+    }, 5000);
+    worker.onmessage = ({data}) => {
+      if (data.type === "result") { clearTimeout(timer); resolve(data.result); }
+    };
+    worker.postMessage({code});
+  });
+}
+
+// iPads only allow sound right after a tap, so we switch sound on when Run is tapped
+let audioCtx;
+function unlockSound() {
+  try { audioCtx ??= new AudioContext(); audioCtx.resume(); } catch {}
+  if ($("voice").checked && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+}
+
+// ---------- running code ----------
+let stopped = false;
+
+function reset() {
+  document.documentElement.style.setProperty("--robot", "#4aa8ff");
+  $("head").className = "head";
+  $("bubble").classList.remove("show");
+}
+
+function showMessage(html, bad = false) {
+  $("message").innerHTML = html;
+  $("message").className = bad ? "bad" : "";
+}
+
+const escapeHtml = s => s.replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+async function run() {
+  stopped = false;
+  unlockSound();
+  $("run").disabled = true; $("stop").disabled = false;
+  showMessage("🤔 Thinking...");
+  drawGutter();
+  reset();
+  const result = await runPython(code.value);
+  showMessage(result.actions.length ? "🤖 Doing it!" : "");
+  for (const action of result.actions) {
+    if (stopped) break;
+    drawGutter(action.line ? {[action.line]: "now"} : {});
+    const move = moves[action.do]
+      || (() => moves.say({text: `I don't know how to ${action.do} yet!`}));  // new command, no animation yet
+    await move(action);
+  }
+  drawGutter();
+  const err = result.error;
+  if (err && !stopped) {
+    if (err.line) drawGutter({[err.line]: "bad"});
+    showMessage(`🙈 ${err.line ? `<b>Line ${err.line}:</b> ` : ""}${escapeHtml(err.message)}` +
+      (err.detail ? `<div class="detail">${escapeHtml(err.detail)}</div>` : ""), true);
+  } else if (!stopped) {
+    showMessage(result.actions.length ? "🎉 All done!" : "Type some commands, then press Run!");
+  }
+  $("run").disabled = false; $("stop").disabled = true;
+}
+
+$("run").onclick = run;
+$("stop").onclick = () => {
+  stopped = true;
+  speechSynthesis?.cancel();
+  showMessage("✋ Stopped.");
+};
+</script>
+</body>
+</html>
